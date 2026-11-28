@@ -74,7 +74,7 @@ function equalSecret(actual, expected) {
 
 function authenticate(request) {
   const expected = process.env.MCP_ACCESS_TOKEN;
-  if (!expected || !process.env.MUAPI_KEY) {
+  if (!expected) {
     return { error: NextResponse.json({ error: 'MCP server is not configured' }, { status: 503 }) };
   }
   const authorization = request.headers.get('authorization') || '';
@@ -91,6 +91,7 @@ function authenticate(request) {
 }
 
 async function callMuapi(endpoint, options = {}) {
+  if (!process.env.MUAPI_KEY) throw new Error('Muapi credentials are not configured');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
   try {
@@ -130,6 +131,7 @@ async function callTool(name, args) {
     return toolResult(await callMuapi('models'));
   }
   if (name === 'submit_generation') {
+    if (process.env.MCP_ENABLE_PAID_GENERATION !== 'true') throw new Error('Generation disabled by default to prevent charges.');
     const { model_endpoint: model, parameters } = args;
     // A single endpoint slug only: do not turn this into an unrestricted API proxy.
     if (typeof model !== 'string' || !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(model)) {
@@ -186,7 +188,7 @@ export async function POST(request) {
     case 'ping':
       return jsonRpc(id, {});
     case 'tools/list':
-      return jsonRpc(id, { tools: TOOLS });
+      return jsonRpc(id, { tools: TOOLS.filter(t => t.name !== 'submit_generation' || process.env.MCP_ENABLE_PAID_GENERATION === 'true') });
     case 'tools/call': {
       const tool = params && TOOLS.find((t) => t.name === params.name);
       if (!tool) return jsonError(id, -32602, 'Unknown tool');
